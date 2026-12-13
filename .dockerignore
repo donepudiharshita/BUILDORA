@@ -1,0 +1,8 @@
+.git
+.buildora
+.env
+.env.*
+node_modules
+dist
+output
+*.log

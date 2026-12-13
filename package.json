@@ -1,0 +1,50 @@
+{
+  "name": "buildora",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n api,frontend \"tsx backend/src/server.ts\" \"vite\"",
+    "api": "tsx backend/src/server.ts",
+    "frontend": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "start": "tsx backend/src/server.ts",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@react-three/drei": "10.7.7",
+    "@react-three/fiber": "9.4.0",
+    "@supabase/supabase-js": "2.86.0",
+    "express": "5.2.1",
+    "express-rate-limit": "8.7.6",
+    "helmet": "8.1.0",
+    "konva": "10.0.12",
+    "lucide-react": "0.555.0",
+    "react": "19.2.1",
+    "react-dom": "19.2.1",
+    "react-konva": "19.2.1",
+    "react-router-dom": "7.18.7",
+    "three": "0.181.2",
+    "tsx": "4.23.15",
+    "zod": "4.6.7",
+    "zustand": "5.0.9"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.1.18",
+    "@types/express": "5.0.6",
+    "@types/node": "24.10.1",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "@types/three": "0.181.0",
+    "@vitejs/plugin-react": "5.1.2",
+    "concurrently": "9.2.5",
+    "tailwindcss": "4.1.18",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}
