@@ -1,7 +1,7 @@
 import { Component, Suspense, createContext, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, MeshReflectorMaterial, OrbitControls, PointerLockControls, RoundedBox, useGLTF, useTexture } from '@react-three/drei';
-import { Box3, BoxGeometry, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Mesh, Object3D, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type Group, type Texture } from 'three';
+import { Box3, BoxGeometry, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Mesh, Object3D, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type Group, type Texture } from 'three';
 import { catalog, isOpenableStorage } from '../../shared/catalog';
 import { wallSegments } from '../../shared/walls';
 import { occupied } from '../../shared/placement';
@@ -1596,12 +1596,93 @@ function OrbitView({ center: [x,y,z], span, cutaway, facade }: { center: Vec; sp
   }, [camera,x,y,z,span,cutaway,facade]);
   return <OrbitControls makeDefault target={[x,y,z]} maxPolarAngle={Math.PI*0.49}/>;
 }
+function apartmentParking(project: BuildingProject) {
+  const units = [...new Set(project.design.floors.flatMap(level => level.rooms.flatMap(room => {
+    const match = /^Unit (\d+[A-Z]+) · /.exec(room.name);
+    return match ? [match[1]] : [];
+  })))];
+  const columns = Math.max(1, Math.floor((project.info.width - 5) / 4.15));
+  const rows = Math.ceil(units.length / columns);
+  return { units, columns, depth: rows * 7 + 5 };
+}
+
+function ApartmentArrival({ width, siteDepth, parking, dusk, vehicleOpen, pedestrianOpen, toggleVehicle, togglePedestrian }: {
+  width: number; siteDepth: number; parking: ReturnType<typeof apartmentParking>; dusk: boolean;
+  vehicleOpen: boolean; pedestrianOpen: boolean; toggleVehicle: () => void; togglePedestrian: () => void;
+}) {
+  const { depth, columns, units } = parking;
+  const vehicle = { start: width / 2 - 3, end: width / 2 + 3 };
+  const pedestrian = { start: width - 4, end: width - 2 };
+  const pavement = useMemo(() => {
+    const board = document.createElement('canvas');
+    board.width = 2048;
+    board.height = Math.min(4096, Math.round(2048 * depth / width));
+    const context = board.getContext('2d');
+    const map = new CanvasTexture(board);
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = 8;
+    if (!context) return map;
+    context.scale(board.width / width, board.height / depth);
+    context.fillStyle = '#414848';
+    context.fillRect(0, 0, width, depth);
+    context.fillStyle = '#685d47';
+    context.fillRect(width - 1.7, 0, 1.7, depth);
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    for (const [index, unit] of units.entries()) {
+      const x = .75 + (index % columns) * 4.15;
+      const z = 2 + Math.floor(index / columns) * 7;
+      for (const [offset, bayWidth, type, tone] of [
+        [0, 1.28, '2W', '#193e43'], [1.28, 2.32, '3W', '#493b28'],
+      ] as const) {
+        context.fillStyle = tone;
+        context.strokeStyle = '#fcf1d4';
+        context.lineWidth = .045;
+        context.fillRect(x + offset, z, bayWidth, 3.45);
+        context.strokeRect(x + offset, z, bayWidth, 3.45);
+        context.fillStyle = '#fff7e8';
+        context.font = 'bold .34px sans-serif';
+        context.fillText(unit + ' ' + type, x + offset + bayWidth / 2, z + 1.72);
+      }
+    }
+    return map;
+  }, [columns, depth, units, width]);
+  useEffect(() => () => pavement.dispose(), [pavement]);
+  return <>
+    <mesh position={[width / 2, -.075, -depth / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[width, depth]}/>
+      <meshStandardMaterial map={pavement} roughness={.92}/>
+    </mesh>
+    <Box at={[width / 2, -.10, -depth - 2]} size={[width + 5, .12, 4]} tone="#353a3c" finish="stone"/>
+    {[[0, vehicle.start], [vehicle.end, pedestrian.start], [pedestrian.end, width]].map(([start, end]) =>
+      <Box key={start} at={[(start + end) / 2, .93, -depth]} size={[end - start, 1.86, .23]} tone="#ada395" finish="tile"/>)}
+    {[0, width].map(x => <Box key={x} at={[x, .93, (siteDepth - depth) / 2]}
+      size={[.22, 1.86, siteDepth + depth]} tone="#ada395" finish="tile"/>)}
+    <Box at={[width / 2, .93, siteDepth]} size={[width, 1.86, .23]} tone="#ada395" finish="tile"/>
+    {[{ ...vehicle, open: vehicleOpen, toggle: toggleVehicle }, { ...pedestrian, open: pedestrianOpen, toggle: togglePedestrian }].map(gate =>
+      <group key={gate.start} position={[0, 0, -depth]}>
+        <GatePosts start={gate.start} end={gate.end} dusk={dusk}/>
+        {[gate.start - .14, gate.end + .14].map(x => <group key={x} position={[x, 2.11, .13]}>
+          <Box at={[0, 0, 0]} size={[.24, .09, .24]} tone="#303633"/>
+          <mesh position={[0, .16, 0]}>
+            <boxGeometry args={[.17, .25, .17]}/>
+            <meshStandardMaterial color="#fff1c8" emissive="#ffbd73" emissiveIntensity={dusk ? 4 : .18}/>
+          </mesh>
+          <Box at={[0, .309, 0]} size={[.25, .05, .25]} tone="#303633"/>
+          {dusk && <pointLight position={[0, .15, -.15]} color="#ffd29b" intensity={16} distance={5}/>}
+        </group>)}
+        <group onClick={gate.toggle} position={[gate.start, 0, 0]} rotation={[0, gate.open ? -Math.PI / 2 : 0, 0]}>
+          <GatePanel width={gate.end - gate.start}/>
+        </group>
+      </group>)}
+  </>;
+}
 export default function Scene({ project, floor, selected, select, toggleDoors, toggleStorage }: {
   project: BuildingProject; floor: Level; selected: string; select: (id: string) => void; toggleDoors: (ids: string[]) => void;
   toggleStorage: (roomId: string, itemId: string) => void;
 }) {
   const apartment = project.info.type === 'Apartment Building';
-  const [mode, setMode] = useState<Mode>(apartment ? 'dollhouse' : 'orbit');
+  const [mode, setMode] = useState<Mode>('orbit');
   const [quality, setQuality] = useState(apartment ? 'low' : 'medium');
   const [lighting, setLighting] = useState<'daylight' | 'dusk'>('daylight');
   const [drivewayOpen,setDrivewayOpen] = useState(false);
@@ -1620,7 +1701,8 @@ export default function Scene({ project, floor, selected, select, toggleDoors, t
   const active = useRef<MediaRecorder>(null);
   const { width, depth } = project.info;
   const rooms = project.design.floors.flatMap(level => level.rooms);
-  const site = useMemo(() => arrivalLayout(project),[project]);
+  const site = useMemo(() => apartment ? null : arrivalLayout(project),[apartment,project]);
+  const parking = useMemo(() => apartment ? apartmentParking(project) : null,[apartment,project]);
   const siteDesign = projectSiteDesign(project);
   const terrace = useMemo(() => projectTerrace(project), [project]);
   const currentRoom = rooms.find(room => room.id === selected) ?? floor.rooms[0];
@@ -1697,18 +1779,20 @@ export default function Scene({ project, floor, selected, select, toggleDoors, t
       setMessage('The 3D image could not be saved.');
     }
   };
-  const visibleFloors = project.design.floors.filter(level => mode === 'tour' || (!apartment && mode === 'explore') || (!solo && mode !== 'explore') || level.id === floor.id).map(level =>
+  const allFloors = mode === 'tour' || (apartment ? mode === 'orbit' || (mode === 'dollhouse' && !solo) : mode === 'explore' || !solo);
+  const visibleFloors = project.design.floors.filter(level => allFloors || level.id === floor.id).map(level =>
     <Floor key={level.id} level={level} project={project} mode={mode}
       toggleDoors={toggleDoors} toggleStorage={toggleStorage}
-      furnished={!apartment || mode === 'tour' || level.id === floor.id}
+      furnished={!apartment || mode === 'tour' || (mode !== 'orbit' && level.id === floor.id)}
       dusk={dusk} illuminatedRooms={illuminatedRooms} reflectiveRoom={quality === 'high' && mode === 'explore' ? currentRoom?.id : undefined}
       highest={level === project.design.floors.at(-1)} select={select}/>);
   const siteCamera = site && mode === 'orbit' && siteView !== 'house';
   const facadeOnly = project.info.preferences.style === deccanStyle.name && mode === 'orbit' && siteView === 'house';
-  const orbitCenter: Vec = facadeOnly ? [width/2,1.56,frontGround] : !siteCamera ? target : siteView === 'terrace' && terrace ?
+  const apartmentExterior = parking && mode === 'orbit';
+  const orbitCenter: Vec = apartmentExterior ? (siteView === 'parking' ? [width/2,.2,-parking.depth/2] : [width/2,height*.37,(depth-parking.depth)/2]) : facadeOnly ? [width/2,1.56,frontGround] : !siteCamera ? target : siteView === 'terrace' && terrace ?
     [terrace.x+terrace.width/2,terrace.elevation+1,terrace.z+terrace.depth/2] : siteView === 'plot' ? [width/2,.7,depth/2] :
     [width*.61,1.1,Math.max(2,site.vehicle.depth*.55)];
-  const orbitSpan = !siteCamera ? span : siteView === 'terrace' && terrace ? Math.max(terrace.width,terrace.depth)*1.7 :
+  const orbitSpan = apartmentExterior ? (siteView === 'parking' ? Math.max(width,parking.depth) : Math.max(width,depth+parking.depth,height*1.8)) : !siteCamera ? span : siteView === 'terrace' && terrace ? Math.max(terrace.width,terrace.depth)*1.7 :
     siteView === 'plot' ? Math.max(width,depth)*1.03 : Math.max(span,width*.69);
   return <div className="scene">
     <div className="scene-viewport">
@@ -1737,7 +1821,10 @@ export default function Scene({ project, floor, selected, select, toggleDoors, t
         <planeGeometry args={[Math.max(400,width+50),Math.max(400,depth+50)]}/>
         <meshStandardMaterial color={dusk ? '#454b3b' : '#67764e'} roughness={1}/>
       </mesh>}
-      <Box at={[width/2,-0.14,-1.85]} size={[width+8,0.13,2.8]} tone="#bbb2a1" finish="stone"/>
+      {!apartment && <Box at={[width/2,-0.14,-1.85]} size={[width+8,0.13,2.8]} tone="#bbb2a1" finish="stone"/>}
+      {apartmentExterior && <ApartmentArrival width={width} siteDepth={depth} parking={parking} dusk={dusk}
+        vehicleOpen={drivewayOpen} pedestrianOpen={walkOpen} toggleVehicle={() => setDrivewayOpen(value => !value)}
+        togglePedestrian={() => setWalkOpen(value => !value)}/>}
       {site && mode !== 'dollhouse' && !facadeOnly && (project.info.preferences.style === walnutDuplexStyle.name ?
         <GateSconces site={site} lit={dusk}/> : project.info.preferences.style === 'Garden Modern' ? null : <>
         <StreetLight x={Math.max(.6,site.pedestrian.start-.85)} lit={dusk} design={siteDesign}/>
@@ -1788,7 +1875,7 @@ export default function Scene({ project, floor, selected, select, toggleDoors, t
         <MaterialScans>{visibleFloors}</MaterialScans>
       </Suspense></AssetBoundary>
       {(mode === 'orbit' || mode === 'dollhouse') && <OrbitView key={mode+siteView} center={orbitCenter} span={orbitSpan}
-        cutaway={mode === 'dollhouse' || !!siteCamera} facade={facadeOnly}/>}
+        cutaway={mode === 'dollhouse' || !!siteCamera || !!apartmentExterior && siteView === 'parking'} facade={facadeOnly}/>}
       {mode === 'explore' && <Walk level={outside ? project.design.floors[0] : floor} project={project}
         room={currentRoom} movement={movement} outside={outside} site={site} drivewayOpen={drivewayOpen} walkOpen={walkOpen} bikeOpen={bikeOpen}/>}
       {mode === 'tour' && <Tour cameraPath={path} playing={playing} speed={speed} index={index} setIndex={setIndex}/>}
@@ -1805,8 +1892,14 @@ export default function Scene({ project, floor, selected, select, toggleDoors, t
       <select aria-label="Scene lighting" value={lighting} onChange={e => setLighting(e.target.value === 'dusk' ? 'dusk' : 'daylight')}>
         <option value="daylight">Daylight</option><option value="dusk">Dusk</option>
       </select>
-      {(mode === 'orbit' || mode === 'dollhouse') && <button onClick={() => setSolo(!solo)}>{solo ? 'Show all floors' : 'Isolate floor'}</button>}
+      {((!apartment && mode === 'orbit') || mode === 'dollhouse') && <button onClick={() => setSolo(!solo)}>{solo ? 'Show all floors' : 'Isolate floor'}</button>}
       {mode !== 'explore' && !recording && floor.rooms.length > 0 && <button onClick={() => { setOutside(false); setMode('explore'); }}>View room interior</button>}
+      {apartmentExterior && <>
+        <button onClick={() => setSiteView(siteView === 'parking' ? 'house' : 'parking')}>{siteView === 'parking' ? 'Show full building and parking' : 'Show parking bays'}</button>
+        <button onClick={() => setDrivewayOpen(value => !value)}>{drivewayOpen ? 'Close vehicle gate' : 'Open vehicle gate'}</button>
+        <button onClick={() => setWalkOpen(value => !value)}>{walkOpen ? 'Close pedestrian gate' : 'Open pedestrian gate'}</button>
+        <span>{parking.units.length} labeled pairs · 2W two-wheeler · 3W three-wheeler</span>
+      </>}
       {site && mode === 'orbit' && <>
         {site.hasParking && <button onClick={() => setSiteView(value => value === 'parking' ? 'house' : 'parking')}>{siteView === 'parking' ? 'Show house' : 'Show parking'}</button>}
         <button onClick={() => setSiteView(value => value === 'plot' ? 'house' : 'plot')}>{siteView === 'plot' ? 'Show house' : 'Show entire plot'}</button>
