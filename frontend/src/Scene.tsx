@@ -1224,9 +1224,9 @@ function StyledHouseExterior({ style, level, highest }: { style: HouseStyle; lev
   </>;
 }
 
-function Floor({ level, project, mode, select, highest, dusk, reflectiveRoom, illuminatedRooms, toggleDoors, toggleStorage }: {
+function Floor({ level, project, mode, select, highest, dusk, reflectiveRoom, illuminatedRooms, toggleDoors, toggleStorage, furnished }: {
   level: Level; project: BuildingProject; mode: Mode; select: (id: string) => void; highest: boolean;
-  dusk: boolean; reflectiveRoom?: string; illuminatedRooms: Set<string>; toggleDoors: (ids: string[]) => void;
+  dusk: boolean; furnished: boolean; reflectiveRoom?: string; illuminatedRooms: Set<string>; toggleDoors: (ids: string[]) => void;
   toggleStorage: (roomId: string, itemId: string) => void;
 }) {
   const walls = useMemo(() => wallSegments(level.rooms), [level.rooms]);
@@ -1249,10 +1249,10 @@ function Floor({ level, project, mode, select, highest, dusk, reflectiveRoom, il
         {room.id === reflectiveRoom && slabs.length === 1 && Math.abs(slabs[0].width-room.width) < .001 &&
           Math.abs(slabs[0].depth-room.depth) < .001 && ['polished-marble','deccan-tile'].includes(room.floorMaterial) &&
           <ReflectiveFloor room={room} select={() => select(room.id)}/>}
-        <group position={[room.x,0,room.z]}>{room.furniture.map(item => <Furniture key={item.id} item={item}
-          toggleStorage={() => toggleStorage(room.id,item.id)}/>)}</group>
+        {furnished && <group position={[room.x,0,room.z]}>{room.furniture.map(item => <Furniture key={item.id} item={item}
+          toggleStorage={() => toggleStorage(room.id,item.id)}/>)}</group>}
         {mode !== 'dollhouse' && !openAir(room) && <>
-          <RoomLighting room={room} dusk={dusk} illuminate={illuminatedRooms.has(room.id)} royal={style === walnutDuplexStyle}/>
+          {furnished && <RoomLighting room={room} dusk={dusk} illuminate={illuminatedRooms.has(room.id)} royal={style === walnutDuplexStyle}/>}
           {highest && <Box at={[room.x+room.width/2,room.height+.12,room.z+room.depth/2]}
             size={[room.width+.10,.24,room.depth+.1]} tone={color(room.ceilingMaterial,'#d4c0a1')}
             finish={materialFinish(room.ceilingMaterial,'plaster')}/>}
@@ -1600,15 +1600,16 @@ export default function Scene({ project, floor, selected, select, toggleDoors, t
   project: BuildingProject; floor: Level; selected: string; select: (id: string) => void; toggleDoors: (ids: string[]) => void;
   toggleStorage: (roomId: string, itemId: string) => void;
 }) {
-  const [mode, setMode] = useState<Mode>('orbit');
-  const [quality, setQuality] = useState('medium');
+  const apartment = project.info.type === 'Apartment Building';
+  const [mode, setMode] = useState<Mode>(apartment ? 'dollhouse' : 'orbit');
+  const [quality, setQuality] = useState(apartment ? 'low' : 'medium');
   const [lighting, setLighting] = useState<'daylight' | 'dusk'>('daylight');
   const [drivewayOpen,setDrivewayOpen] = useState(false);
   const [walkOpen,setWalkOpen] = useState(false);
   const [bikeOpen,setBikeOpen] = useState(false);
   const [outside,setOutside] = useState(false);
   const [siteView,setSiteView] = useState<'house' | 'parking' | 'plot' | 'terrace'>('house');
-  const [solo, setSolo] = useState(false);
+  const [solo, setSolo] = useState(apartment);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [index, setIndex] = useState(0);
@@ -1696,9 +1697,10 @@ export default function Scene({ project, floor, selected, select, toggleDoors, t
       setMessage('The 3D image could not be saved.');
     }
   };
-  const visibleFloors = project.design.floors.filter(level => mode === 'tour' || mode === 'explore' || !solo || level.id === floor.id).map(level =>
+  const visibleFloors = project.design.floors.filter(level => mode === 'tour' || (!apartment && mode === 'explore') || (!solo && mode !== 'explore') || level.id === floor.id).map(level =>
     <Floor key={level.id} level={level} project={project} mode={mode}
       toggleDoors={toggleDoors} toggleStorage={toggleStorage}
+      furnished={!apartment || mode === 'tour' || level.id === floor.id}
       dusk={dusk} illuminatedRooms={illuminatedRooms} reflectiveRoom={quality === 'high' && mode === 'explore' ? currentRoom?.id : undefined}
       highest={level === project.design.floors.at(-1)} select={select}/>);
   const siteCamera = site && mode === 'orbit' && siteView !== 'house';
