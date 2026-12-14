@@ -59,7 +59,7 @@ export const design = z.object({
 }).strict();
 export const projectShape = z.object({
   id, ownerId: id, schemaVersion: z.literal(1), revision: z.number().int().positive(),
-  updatedAt: z.string().datetime(), info: projectInput, design,
+  updatedAt: z.string().datetime(), info: projectInput, design, published: z.boolean().optional(),
 }).strict();
 
 export const buildingProject = projectShape.superRefine(({ info, design }, context) => {

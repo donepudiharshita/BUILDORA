@@ -26,9 +26,9 @@ const roomCategories: Record<string, string[]> = {
 function Logo() {
   return <Link to="/" className="logo"><span className="mark"><Layers size={19}/></span>buildora<span className="dot">.</span></Link>;
 }
-function Shell({ children, demo }: { children: ReactNode; demo: boolean }) {
+function Shell({ children, demo, email }: { children: ReactNode; demo: boolean; email?: string }) {
   return <><header><Logo/><nav><Link to="/projects">Projects</Link><Link to="/connection">Claude connection</Link></nav>
-    <div className="header-end">{demo ? <span className="pill">Local workspace</span> :
+    <div className="header-end">{email && <small>{email}</small>}{demo ? <span className="pill">Local workspace</span> :
       <button className="plain" onClick={() => void supabase?.auth.signOut()}><LogOut size={16}/> Sign out</button>}</div>
   </header>{children}</>;
 }
@@ -76,7 +76,29 @@ function Login() {
         {signup ? 'Use an existing account' : 'Create an account'}</button>{notice && <p role="status">{notice}</p>}
     </form></main></>;
 }
-function Projects() {
+function Projects({ canEdit }: { canEdit: boolean }) {
+  const [importing, setImporting] = useState(false);
+  const [importStatus, setImportStatus] = useState('');
+  async function importDesigns(file: File) {
+    setImporting(true);
+    setError('');
+    setImportStatus('');
+    let completed = 0;
+    try {
+      const backup: unknown = JSON.parse(await file.text());
+      if (!Array.isArray(backup) || !backup.length) throw new Error('Choose a BUILDORA design backup.');
+      for (const project of backup) {
+        await api<BuildingProject>('/projects/import', 'POST', project);
+        completed++;
+      }
+      setImportStatus(completed + ' designs available in Projects.');
+    } catch (error) {
+      setError(completed + ' designs processed. ' + message(error));
+    } finally {
+      await api<BuildingProject[]>('/projects').then(setItems).catch(error => setError(message(error)));
+      setImporting(false);
+    }
+  }
   const [items, setItems] = useState<BuildingProject[]>();
   const [error, setError] = useState('');
   useEffect(() => { void api<BuildingProject[]>('/projects').then(setItems).catch(error => setError(message(error))); }, []);
@@ -91,9 +113,15 @@ function Projects() {
   const gallery = items && [...items].sort((a,b) => rank(a)-rank(b));
   return <main className="page"><div className="page-heading"><div><span className="eyebrow">Workspace</span>
     <h1>Projects</h1><p>Open a design and pick up where you left off.</p></div>
-    <Link className="primary" to="/projects/new"><Plus size={18}/> New project</Link></div>
+    {canEdit && <div className="actions"><label>{importing ? 'Importing designs…' : 'Import design backup'}
+      <input type="file" accept=".json,application/json" disabled={importing} onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (file) void importDesigns(file);
+      }}/></label><Link className="primary" to="/projects/new"><Plus size={18}/> New project</Link></div>}</div>
+    {importStatus && <p role="status">{importStatus}</p>}
     {error && <p role="alert">{error}</p>}{!items && !error && <p>Loading projects…</p>}
-    {items?.length === 0 && <p className="panel">Create a blank project or start with the two-floor house.</p>}
+    {items?.length === 0 && <p className="panel">{canEdit ? 'Create a new project or import a design backup.' : 'No house designs have been published yet.'}</p>}
     <div className="project-grid">{gallery?.map(project => {
       const budget = calculateBudget(project);
       const style = findHouseStyle(project.info.preferences.style);
@@ -166,7 +194,7 @@ function Wizard() {
     </form></main>;
 }
 
-function Studio() {
+function Studio({ canEdit }: { canEdit: boolean }) {
   const { id } = useParams();
   const editor = useEditor();
   const [floorIndex, setFloor] = useState(0);
@@ -230,6 +258,17 @@ function Studio() {
       }
     } catch (error) { setRequest(message(error)); } finally { setSaving(false); }
   }
+  async function publish() {
+    const current = useEditor.getState().project;
+    if (!canEdit || !current || editor.dirty) return;
+    setSaving(true);
+    setRequest('');
+    try {
+      const updated = await api<BuildingProject>('/projects/' + current.id + '/publication', 'PATCH',
+        { revision: current.revision, published: !current.published });
+      if (useEditor.getState().project === current) editor.load(updated);
+    } catch (error) { setRequest(message(error)); } finally { setSaving(false); }
+  }
   function addRoom() {
     const id = crypto.randomUUID();
     editor.edit(draft => {
@@ -247,10 +286,10 @@ function Studio() {
   return <main className="studio">
     <div className="studio-heading"><div className="crumb"><Link to="/projects">Projects</Link><ChevronRight size={13}/> {project.info.name}</div>
       <div className="title-row"><div><h1>{project.info.name}</h1><p>{project.info.location} · {project.info.preferences.style} {project.info.type.toLowerCase()}</p></div>
-        <div className="actions"><span className="status" aria-live="polite">{saving ? 'Saving…' : request ? 'Save failed' : editor.dirty ? 'Unsaved changes' : 'Saved · v' + project.revision}</span>
-          <button className="primary" disabled={saving || !editor.dirty} onClick={() => void save()}><Save size={16}/> Save project</button></div>
+        {canEdit && <div className="actions"><button disabled={saving || editor.dirty} onClick={() => void publish()}>{project.published ? 'Unpublish' : 'Publish for clients'}</button><span className="status" aria-live="polite">{saving ? 'Saving…' : request ? 'Save failed' : editor.dirty ? 'Unsaved changes' : 'Saved · v' + project.revision}</span>
+          <button className="primary" disabled={saving || !editor.dirty} onClick={() => void save()}><Save size={16}/> Save project</button></div>}
       </div>
-      <div className="tabs">{tabs.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'active' : ''}
+      <div className="tabs">{tabs.filter(tab => canEdit || !['catalog', 'settings'].includes(tab.id)).map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'active' : ''}
         onClick={() => setTab(id)}>{Icon && <Icon size={16}/>} {label}</button>)}</div>
     </div>
     {(request || editor.error) && <p role="alert" className="error">{request || editor.error}</p>}
@@ -259,7 +298,7 @@ function Studio() {
         <label className="floor-picker"><Layers size={16}/><select aria-label="Floor" value={floorIndex}
           onChange={e => { setFloor(+e.target.value); setRoom(''); }}>
           {project.design.floors.map((floor, i) => <option value={i} key={floor.id}>{floor.name}</option>)}</select></label>
-        {tab === 'plan' && <div className="actions">
+        {tab === 'plan' && canEdit && <div className="actions">
           <button title="Add room" onClick={addRoom}><Plus size={15}/> Room</button>
           <button title="Undo" aria-label="Undo" disabled={!editor.past.length} onClick={editor.undo}><Undo2 size={16}/></button>
           <button title="Redo" aria-label="Redo" disabled={!editor.future.length} onClick={editor.redo}><Redo2 size={16}/></button>
@@ -270,16 +309,16 @@ function Studio() {
         </div>}
       </div>
       {tab === 'plan' ? <Plan project={project} floor={level} selected={roomId} select={setRoom} zoom={zoom} pan={pan}
-        change={(id, patch) => editRoom(id, room => Object.assign(room, patch))}
-        moveItem={(roomId, itemId, x, z) => editRoom(roomId, room => {
+        change={canEdit ? (id, patch) => editRoom(id, room => Object.assign(room, patch)) : undefined}
+        moveItem={canEdit ? (roomId, itemId, x, z) => editRoom(roomId, room => {
           const item = room.furniture.find(item => item.id === itemId);
           if (item) Object.assign(item, { x, z });
-        })}/> : <Suspense fallback={<p className="notice">Loading 3D workspace…</p>}>
-        <Scene project={project} floor={level} selected={roomId} toggleStorage={(targetRoom, itemId) => editor.edit(draft => {
+        }) : undefined}/> : <Suspense fallback={<p className="notice">Loading 3D workspace…</p>}>
+        <Scene project={project} floor={level} selected={roomId} toggleStorage={(targetRoom, itemId) => canEdit && editor.edit(draft => {
           const item = draft.design.floors.flatMap(floor => floor.rooms).find(room => room.id === targetRoom)
             ?.furniture.find(item => item.id === itemId);
           if (item && isOpenableStorage(item.catalogId)) item.open = !item.open;
-        })} toggleDoors={ids => editor.edit(draft => {
+        })} toggleDoors={ids => canEdit && editor.edit(draft => {
           const doors = draft.design.floors.flatMap(floor => floor.rooms.flatMap(room => room.openings))
             .filter(opening => opening.kind === 'door' && ids.includes(opening.id));
           const open = !doors[0]?.open;
@@ -292,10 +331,10 @@ function Studio() {
       <div className="canvas-footer"><span><Ruler size={14}/> Plot {project.info.width.toFixed(2)} × {project.info.depth.toFixed(2)} m</span>
         <span>{fromMeters(project.info.width,'ft').toFixed(1)} × {fromMeters(project.info.depth,'ft').toFixed(1)} ft</span></div></section>
       <aside className="inspector"><h2>Rooms</h2>
-        {level.rooms.length === 0 && <p>This floor is empty. Add a room to begin.</p>}
+        {level.rooms.length === 0 && <p>This floor has no rooms.</p>}
         <div className="room-list">{level.rooms.map(room => <button key={room.id} aria-pressed={roomId === room.id}
           onClick={() => setRoom(room.id)}><span>{room.name}</span><small>{(room.width*room.depth).toFixed(1)} m²</small></button>)}</div>
-        {selected && <>
+        {canEdit && selected && <>
           <h3>Room properties</h3><label>Name<input key={selected.id + selected.name} defaultValue={selected.name}
             onBlur={e => { if (e.target.value !== selected.name) editRoom(selected.id, room => { room.name = e.target.value; }); }}/></label>
           <div className="fields">{(['x','z','width','depth'] as const).map(key => <label key={key}>{key} ({unit})
@@ -497,41 +536,56 @@ function Consent() {
   </div></main>;
 }
 function App() {
-  const [active, setActive] = useState(false);
+  const [account, setAccount] = useState<string>();
+  const [accountEmail, setAccountEmail] = useState<string>();
+  const [access, setAccess] = useState<{ id: string; canEdit: boolean }>();
+  const active = Boolean(account);
+  useEffect(() => {
+    if (!account) return;
+    let current = true;
+    void api<{ id: string; canEdit: boolean }>('/me').then(value => {
+      if (current) setAccess(value);
+    }).catch(error => { if (current) setError(message(error)); });
+    return () => { current = false; };
+  }, [account]);
   const [ready, setReady] = useState(false);
   const [demo, setDemo] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     let mounted = true;
     let owner: string | undefined;
-    const applySession = (nextOwner: string | undefined) => {
+    const applySession = (user: { id: string; email?: string } | undefined) => {
+      const nextOwner = user?.id;
       if (!mounted) return;
       if (nextOwner !== owner) {
         useEditor.setState({ project: null, past: [], future: [], dirty: false, error: '' });
         owner = nextOwner;
       }
-      setActive(Boolean(nextOwner));
+      setAccount(nextOwner);
+      setAccountEmail(user?.email);
     };
-    const subscription = supabase?.auth.onAuthStateChange((_, session) => applySession(session?.user.id));
+    const subscription = supabase?.auth.onAuthStateChange((_, session) => applySession(session?.user));
     void api<{ demo: boolean }>('/health').then(async health => {
       const session = await supabase?.auth.getSession();
-      if (mounted) { setDemo(health.demo); applySession(session?.data.session?.user.id); }
+      if (mounted) { setDemo(health.demo); applySession(session?.data.session?.user); }
     }).catch(error => { if (mounted) setError(message(error)); }).finally(() => { if (mounted) setReady(true); });
     return () => { mounted = false; subscription?.data.subscription.unsubscribe(); };
   }, []);
   if (!ready) return <main className="page"><Logo/><p>Opening workspace…</p></main>;
   const allowed = active || demo;
+  const checkingAccess = active && access?.id !== account && !error;
+  const canEdit = demo || Boolean(access && access.id === account && access.canEdit);
   const authorization = new URLSearchParams(window.location.search).get('authorization_id');
   const consentLink = '/oauth/consent?authorization_id=' + encodeURIComponent(authorization ?? '');
-  const protect = (child: ReactNode) => allowed ? <Shell demo={demo}>{child}</Shell> : <Navigate to="/login" replace/>;
+  const protect = (child: ReactNode) => allowed ? <Shell demo={demo} email={accountEmail}>{child}</Shell> : <Navigate to="/login" replace/>;
   return <>{error && <p className="error" role="alert">API connection failed. {error}</p>}<Routes>
     <Route path="/" element={<Landing active={allowed}/>}/>
     <Route path="/login" element={allowed ? <Navigate to={authorization ? consentLink : '/projects'} replace/> : <Login/>}/>
     <Route path="/oauth/consent" element={active ? <Shell demo={false}><Consent/></Shell>
       : !demo && authorization ? <Navigate to={'/login' + window.location.search} replace/> : <Consent/>}/>
-    <Route path="/projects" element={protect(<Projects/>)}/>
-    <Route path="/projects/new" element={protect(<Wizard/>)}/>
-    <Route path="/projects/:id" element={protect(<Studio/>)}/>
+    <Route path="/projects" element={protect(checkingAccess ? <p>Checking workspace access…</p> : <Projects key={account} canEdit={canEdit}/>)}/>
+    <Route path="/projects/new" element={protect(checkingAccess ? <p>Checking workspace access…</p> : canEdit ? <Wizard/> : <Navigate to="/projects" replace/>)}/>
+    <Route path="/projects/:id" element={protect(checkingAccess ? <p>Checking workspace access…</p> : <Studio key={account} canEdit={canEdit}/>)}/>
     <Route path="/connection" element={protect(<Connection/>)}/>
     <Route path="*" element={<Navigate to="/" replace/>}/>
   </Routes></>;

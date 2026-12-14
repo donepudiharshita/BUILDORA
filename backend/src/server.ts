@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import express from 'express';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
@@ -85,15 +86,31 @@ async function get(owner: string, projectId: string) {
   if (!project) throw new HttpError(404, 'Project not found.');
   return project;
 }
+const ownerId = process.env.BUILDORA_OWNER_ID;
+const canEdit = (viewer: string) => demo ? viewer === demoOwner : viewer === ownerId;
+function requireOwner(viewer: string) {
+  if (!canEdit(viewer)) throw new HttpError(403, 'Only the workspace owner can change projects.');
+}
+async function getVisible(viewer: string, projectId: string) {
+  if (canEdit(viewer)) return get(viewer, projectId);
+  const project = ownerId && await store.get(ownerId, id.parse(projectId));
+  if (!project || project.published !== true) throw new HttpError(404, 'Project not found.');
+  return project;
+}
 const operations = {
-  list: store.list.bind(store),
-  get,
+  async list(viewer: string) {
+    if (canEdit(viewer)) return store.list(viewer);
+    return ownerId ? (await store.list(ownerId)).filter(project => project.published === true) : [];
+  },
+  get: getVisible,
   async create(owner: string, raw: unknown) {
+    requireOwner(owner);
     const { info, example } = createInput.parse(raw);
     const normalized = { ...info, width: toMeters(info.width, info.unit), depth: toMeters(info.depth, info.unit) };
     return store.save(buildingProject.parse(createProject(normalized, owner, example)));
   },
   async update(owner: string, projectId: string, raw: unknown) {
+    requireOwner(owner);
     const current = await get(owner, projectId);
     const { revision, ...edits } = updateInput.parse(raw);
     if (current.revision !== revision) throw new HttpError(409, 'A newer revision exists. Reload before saving.');
@@ -180,14 +197,41 @@ if (demo) {
 }
 
 app.use('/api', authenticate);
-app.get('/api/me', (_, res) => res.json({ id: res.locals.owner, demo }));
+app.get('/api/me', (_, res) => res.json({ id: res.locals.owner, canEdit: canEdit(res.locals.owner), demo }));
 app.get('/api/catalog', (_, res) => res.json(catalog));
 app.get('/api/projects', async (_, res) => res.json(await operations.list(res.locals.owner)));
 app.post('/api/projects', async (req, res) => res.status(201).json(await operations.create(res.locals.owner, req.body)));
-app.get('/api/projects/:id', async (req, res) => res.json(await get(res.locals.owner, req.params.id)));
+app.post('/api/projects/import', async (req, res) => {
+  const owner = res.locals.owner;
+  requireOwner(owner);
+  const backup = buildingProject.parse(req.body);
+  const hash = createHash('sha256').update(owner + ':' + backup.id).digest('hex');
+  const projectId = [hash.slice(0, 8), hash.slice(8, 12), '4' + hash.slice(13, 16),
+    '8' + hash.slice(17, 20), hash.slice(20, 32)].join('-');
+  const existing = await store.get(owner, projectId);
+  if (existing) { res.json(existing); return; }
+  try {
+    res.status(201).json(await store.save({ ...backup, id: projectId, ownerId: owner,
+      published: false, revision: 1, updatedAt: new Date().toISOString() }));
+  } catch (error) {
+    const imported = await store.get(owner, projectId);
+    if (!imported) throw error;
+    res.json(imported);
+  }
+});
+app.get('/api/projects/:id', async (req, res) => res.json(await getVisible(res.locals.owner, req.params.id)));
+app.patch('/api/projects/:id/publication', async (req, res) => {
+  const owner = res.locals.owner;
+  requireOwner(owner);
+  const { revision, published } = z.object({ revision: z.number().int().positive(), published: z.boolean() }).strict().parse(req.body);
+  const project = await get(owner, req.params.id);
+  if (project.revision !== revision) throw new HttpError(409, 'A newer revision exists. Reload before publishing.');
+  res.json(await store.save({ ...project, published, revision: revision + 1, updatedAt: new Date().toISOString() }, revision));
+});
 app.put('/api/projects/:id', async (req, res) => res.json(await operations.update(res.locals.owner, req.params.id, req.body)));
-app.get('/api/projects/:id/budget', async (req, res) => res.json(calculateBudget(await get(res.locals.owner, req.params.id))));
+app.get('/api/projects/:id/budget', async (req, res) => res.json(calculateBudget(await getVisible(res.locals.owner, req.params.id))));
 app.get('/api/projects/:id/versions', async (req, res) => {
+  requireOwner(res.locals.owner);
   const project = await get(res.locals.owner, req.params.id);
   res.json(await store.versions(res.locals.owner, project.id));
 });

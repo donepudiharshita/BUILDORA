@@ -8,13 +8,13 @@ export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-type Row = { document: Pick<BuildingProject, 'info' | 'design'>; id: string; owner_id: string;
+type Row = { document: Pick<BuildingProject, 'info' | 'design' | 'published'>; id: string; owner_id: string;
   revision: number; updated_at: string };
 const decode = (row: Row) => buildingProject.parse({
   ...row.document, id: row.id, ownerId: row.owner_id, revision: row.revision,
   updatedAt: new Date(row.updated_at).toISOString(), schemaVersion: 1,
 });
-const encode = ({ info, design }: BuildingProject) => ({ info, design });
+const encode = ({ info, design, published }: BuildingProject) => ({ info, design, published: published ?? false });
 
 export function localStore() {
   mkdirSync('.buildora', { recursive: true });
