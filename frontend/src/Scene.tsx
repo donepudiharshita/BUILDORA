@@ -1654,7 +1654,7 @@ function ApartmentFacade({ level, project, highest, dusk }: {
         <Box at={[0,.43,0]} size={[.41,.22,.32]} tone={planting}/>
       </group>)}
     </group>)}
-    {level.elevation === 0 && <group position={[(left + right) / 2,0,front - .95]}>
+    {level === project.design.floors[0] && <group position={[(left + right) / 2,0,front - .95]}>
       <Box at={[0,2.63,0]} size={[4.8,.22,2]} tone={frame} metalness={.18}/>
       <Box at={[0,2.49,0]} size={[4.62,.07,1.85]} tone={soffit} finish="oak"/>
       {[-2.05,2.05].map(x => <Box key={x} at={[x,1.24,-.73]} size={[.17,2.48,.17]} tone={trim} finish="oak"/>)}
@@ -1665,21 +1665,28 @@ function ApartmentFacade({ level, project, highest, dusk }: {
     </group>}
   </>;
 }
+const apartmentParkingHeight = 3.2;
+
 function apartmentParking(project: BuildingProject) {
   const units = [...new Set(project.design.floors.flatMap(level => level.rooms.flatMap(room => {
     const match = /^Unit (\d+[A-Z]+) · /.exec(room.name);
     return match ? [match[1]] : [];
   })))];
-  const columns = Math.max(1, Math.floor((project.info.width - 5) / 4.15));
-  const rows = Math.ceil(units.length / columns);
-  return { units, columns, depth: rows * 7 + 5 };
+  const rooms = project.design.floors[0].rooms;
+  const left = Math.min(...rooms.map(room => room.x));
+  const right = Math.max(...rooms.map(room => room.x + room.width));
+  const front = Math.min(...rooms.map(room => room.z));
+  const back = Math.max(...rooms.map(room => room.z + room.depth));
+  const columns = Math.max(1, Math.floor((right - left - 2.6) / 3.05));
+  return { units, columns, left, right, front, back, apron: 7 };
 }
 
 function ApartmentArrival({ width, siteDepth, parking, dusk, focused, palette, vehicleOpen, pedestrianOpen, toggleVehicle, togglePedestrian }: {
   width: number; siteDepth: number; parking: ReturnType<typeof apartmentParking>; dusk: boolean; focused: boolean; palette: ReturnType<typeof apartmentPalette>;
   vehicleOpen: boolean; pedestrianOpen: boolean; toggleVehicle: () => void; togglePedestrian: () => void;
 }) {
-  const { depth, columns, units } = parking;
+  const { apron, columns, units, left, right, front, back } = parking;
+  const depth = siteDepth + apron;
   const vehicle = { start: width / 2 - 3, end: width / 2 + 3 };
   const pedestrian = { start: width - 4, end: width - 2 };
   const pavement = useMemo(() => {
@@ -1695,54 +1702,74 @@ function ApartmentArrival({ width, siteDepth, parking, dusk, focused, palette, v
     context.fillStyle = '#414848';
     context.fillRect(0, 0, width, depth);
     context.fillStyle = '#b9a78c';
-    context.fillRect(width - 1.7, 0, 1.7, depth);
+    context.fillRect(width - 2.15, 0, 1.55, depth);
     context.font = 'bold .27px sans-serif';
     context.fillStyle = '#1c2622';
-    context.fillText('ENTRY WALK', width - 1.62, depth - 2);
+    context.save();
+    context.translate(width - 1.25, 2);
+    context.rotate(-Math.PI / 2);
+    context.fillText('ENTRY WALK', 0, 0);
+    context.restore();
     context.textAlign = 'center';
     context.textBaseline = 'middle';
     for (const [index, unit] of units.entries()) {
-      const x = .75 + (index % columns) * 4.15;
-      const z = 2 + Math.floor(index / columns) * 7;
+      const x = left + 1.15 + (index % columns) * 3.05;
+      const z = apron + front + 1.05 + Math.floor(index / columns) * 6.25;
       for (const [offset, bayWidth, type, tone] of [
-        [0, 1.28, '2W', '#193e43'], [1.28, 2.32, '3W', '#493b28'],
+        [0, 1.12, '2W', '#193e43'], [1.12, 1.82, '3W', '#493b28'],
       ] as const) {
         context.fillStyle = tone;
         context.strokeStyle = '#fcf1d4';
         context.lineWidth = .045;
-        context.fillRect(x + offset, z, bayWidth, 3.45);
-        context.strokeRect(x + offset, z, bayWidth, 3.45);
+        context.fillRect(x + offset, z, bayWidth, 3.05);
+        context.strokeRect(x + offset, z, bayWidth, 3.05);
         context.fillStyle = '#fff7e8';
         context.font = 'bold .34px sans-serif';
-        context.fillText(unit + ' ' + type, x + offset + bayWidth / 2, z + 1.72);
+        context.fillText(unit + ' ' + type, x + offset + bayWidth / 2, z + 1.52);
       }
     }
     return map;
-  }, [columns, depth, units, width]);
+  }, [apron, columns, depth, front, left, units, width]);
   useEffect(() => () => pavement.dispose(), [pavement]);
   return <>
-    <mesh position={[width / 2, -.075, -depth / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+    <mesh position={[width / 2, -.075, (siteDepth - apron) / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
       <planeGeometry args={[width, depth]}/>
       <meshStandardMaterial map={pavement} roughness={.92}/>
     </mesh>
-    <Box at={[width / 2, -.10, -depth - 2]} size={[width + 5, .12, 4]} tone="#353a3c" finish="stone"/>
+    <Box at={[width / 2, -.10, -apron - 2]} size={[width + 5, .12, 4]} tone="#353a3c" finish="stone"/>
     {[[0, vehicle.start], [vehicle.end, pedestrian.start], [pedestrian.end, width]].map(([start, end]) =>
-      <Box key={start} at={[(start + end) / 2, .93, -depth]} size={[end - start, 1.86, .23]} tone={palette.shell} finish={palette.finish}/>)}
-    {[0, width].map(x => <Box key={x} at={[x, .93, (siteDepth - depth) / 2]}
-      size={[.22, 1.86, siteDepth + depth]} tone={palette.shell} finish={palette.finish}/>)}
+      <Box key={start} at={[(start + end) / 2, .93, -apron]} size={[end - start, 1.86, .23]} tone={palette.shell} finish={palette.finish}/>)}
+    {[0, width].map(x => <Box key={x} at={[x, .93, (siteDepth - apron) / 2]}
+      size={[.22, 1.86, siteDepth + apron]} tone={palette.shell} finish={palette.finish}/>)}
     <Box at={[width / 2, .93, siteDepth]} size={[width, 1.86, .23]} tone={palette.shell} finish={palette.finish}/>
+    {!focused && <Box at={[(left + right) / 2, apartmentParkingHeight - .22, (front + back) / 2]}
+      size={[right - left, .28, back - front]} tone={palette.soffit} finish="stone"/>}
+    {[left + .27, right - .27].flatMap(x => Array.from({length: 5}, (_, i) => {
+      const z = front + .4 + (back - front - .8) * i / 4;
+      return <group key={x + ':' + i} position={[x,0,z]}>
+        <Box at={[0,apartmentParkingHeight / 2,0]} size={[.42,apartmentParkingHeight,.42]}
+          tone={palette.shell} finish={palette.finish}/>
+        <Box at={[0,.28,0]} size={[.46,.56,.46]} tone={palette.frame}/>
+      </group>;
+    }))}
+    {!focused && [front + 2, (front + back) / 2, back - 2].map(z => <group key={z} position={[(left + right) / 2,2.82,z]}>
+      <mesh><boxGeometry args={[2.2,.065,.14]}/>
+        <meshStandardMaterial color="#fff1d5" emissive="#ffd59b" emissiveIntensity={dusk ? 4 : .7}/>
+      </mesh>
+      {dusk && <pointLight color="#ffdfac" intensity={18} distance={10}/>}
+    </group>)}
     {[1.15, width - 1].map(x => <group key={x}>
       <Box at={[x,.15,-1.35]} size={[1.45,.3,1.7]} tone={palette.shell} finish={palette.finish}/>
       {[-.45,.14,.53].map(z => <group key={z} position={[x,.3,-1.35 + z]}>
         <FurnishingDetails shape="plant" size={[.50,.65,.45]} tone={palette.planting}/>
       </group>)}
     </group>)}
-    {!focused && <group position={[width - .95,0,-depth + 3.2]}>
+    {!focused && <group position={[width - .95,0,-apron + 3.2]}>
       <Box at={[0,2.5,0]} size={[1.65,.14,4.2]} tone={palette.frame}/>
       {[-1.8,1.8].map(z => <Box key={z} at={[.61,1.22,z]} size={[.12,2.44,.12]} tone={palette.trim}/>)}
     </group>}
     {[{ ...vehicle, open: vehicleOpen, toggle: toggleVehicle }, { ...pedestrian, open: pedestrianOpen, toggle: togglePedestrian }].map(gate =>
-      <group key={gate.start} position={[0, 0, -depth]}>
+      <group key={gate.start} position={[0, 0, -apron]}>
         {[gate.start - .14,gate.end + .14].map(x => <Box key={x} at={[x,1.065,.13]} size={[.31,2.13,.39]} tone={palette.shell} finish={palette.finish}/>)}
         {[gate.start - .14, gate.end + .14].map(x => <group key={x} position={[x, 2.11, .13]}>
           <Box at={[0, 0, 0]} size={[.24, .09, .24]} tone="#303633"/>
@@ -1761,11 +1788,22 @@ function ApartmentArrival({ width, siteDepth, parking, dusk, focused, palette, v
       </group>)}
   </>;
 }
-export default function Scene({ project, floor, selected, select, toggleDoors, toggleStorage }: {
+export default function Scene({ project: savedProject, floor: savedFloor, selected, select, toggleDoors, toggleStorage }: {
   project: BuildingProject; floor: Level; selected: string; select: (id: string) => void; toggleDoors: (ids: string[]) => void;
   toggleStorage: (roomId: string, itemId: string) => void;
 }) {
-  const apartment = project.info.type === 'Apartment Building';
+  const apartment = savedProject.info.type === 'Apartment Building';
+  const project = useMemo(() => apartment ? {
+    ...savedProject, design: { ...savedProject.design,
+      floors: savedProject.design.floors.map(level => ({ ...level, elevation: level.elevation + apartmentParkingHeight })),
+      camera: savedProject.design.camera.map(waypoint => ({
+        ...waypoint,
+        position: [waypoint.position[0], waypoint.position[1] + apartmentParkingHeight, waypoint.position[2]] as Vec,
+        target: [waypoint.target[0], waypoint.target[1] + apartmentParkingHeight, waypoint.target[2]] as Vec,
+      })),
+    },
+  } : savedProject,[apartment,savedProject]);
+  const floor = project.design.floors.find(level => level.id === savedFloor.id) ?? savedFloor;
   const [mode, setMode] = useState<Mode>('orbit');
   const [quality, setQuality] = useState(apartment ? 'low' : 'medium');
   const [lighting, setLighting] = useState<'daylight' | 'dusk'>('daylight');
@@ -1864,7 +1902,8 @@ export default function Scene({ project, floor, selected, select, toggleDoors, t
     }
   };
   const allFloors = mode === 'tour' || (apartment ? mode === 'orbit' || (mode === 'dollhouse' && !solo) : mode === 'explore' || !solo);
-  const visibleFloors = project.design.floors.filter(level => allFloors || level.id === floor.id).map(level =>
+  const parkingCutaway = apartment && mode === 'orbit' && siteView === 'parking';
+  const visibleFloors = project.design.floors.filter(level => !parkingCutaway && (allFloors || level.id === floor.id)).map(level =>
     <Floor key={level.id} level={level} project={project} mode={mode}
       toggleDoors={toggleDoors} toggleStorage={toggleStorage}
       furnished={!apartment || mode === 'tour' || (mode !== 'orbit' && level.id === floor.id)}
@@ -1873,10 +1912,10 @@ export default function Scene({ project, floor, selected, select, toggleDoors, t
   const siteCamera = site && mode === 'orbit' && siteView !== 'house';
   const facadeOnly = project.info.preferences.style === deccanStyle.name && mode === 'orbit' && siteView === 'house';
   const apartmentExterior = parking && mode === 'orbit';
-  const orbitCenter: Vec = apartmentExterior ? (siteView === 'parking' ? [width/2,.2,-parking.depth/2] : [width/2,height*.37,(depth-parking.depth)/2]) : facadeOnly ? [width/2,1.56,frontGround] : !siteCamera ? target : siteView === 'terrace' && terrace ?
+  const orbitCenter: Vec = apartmentExterior ? (siteView === 'parking' ? [(parking.left+parking.right)/2,.2,(parking.front+parking.back)/2] : [width/2,height*.40,(depth-parking.apron)/2]) : facadeOnly ? [width/2,1.56,frontGround] : !siteCamera ? target : siteView === 'terrace' && terrace ?
     [terrace.x+terrace.width/2,terrace.elevation+1,terrace.z+terrace.depth/2] : siteView === 'plot' ? [width/2,.7,depth/2] :
     [width*.61,1.1,Math.max(2,site.vehicle.depth*.55)];
-  const orbitSpan = apartmentExterior ? (siteView === 'parking' ? Math.max(width,parking.depth) : Math.max(width,depth+parking.depth,height*1.8)) : !siteCamera ? span : siteView === 'terrace' && terrace ? Math.max(terrace.width,terrace.depth)*1.7 :
+  const orbitSpan = apartmentExterior ? (siteView === 'parking' ? Math.max(parking.right-parking.left,parking.back-parking.front) : Math.max(width,depth+parking.apron,height*1.8)) : !siteCamera ? span : siteView === 'terrace' && terrace ? Math.max(terrace.width,terrace.depth)*1.7 :
     siteView === 'plot' ? Math.max(width,depth)*1.03 : Math.max(span,width*.69);
   return <div className="scene">
     <div className="scene-viewport">
@@ -1979,7 +2018,7 @@ export default function Scene({ project, floor, selected, select, toggleDoors, t
       {((!apartment && mode === 'orbit') || mode === 'dollhouse') && <button onClick={() => setSolo(!solo)}>{solo ? 'Show all floors' : 'Isolate floor'}</button>}
       {mode !== 'explore' && !recording && floor.rooms.length > 0 && <button onClick={() => { setOutside(false); setMode('explore'); }}>View room interior</button>}
       {apartmentExterior && <>
-        <button onClick={() => setSiteView(siteView === 'parking' ? 'house' : 'parking')}>{siteView === 'parking' ? 'Show full building and parking' : 'Show parking bays'}</button>
+        <button onClick={() => setSiteView(siteView === 'parking' ? 'house' : 'parking')}>{siteView === 'parking' ? 'Show full building and parking' : 'Show under-building parking'}</button>
         <button onClick={() => setDrivewayOpen(value => !value)}>{drivewayOpen ? 'Close vehicle gate' : 'Open vehicle gate'}</button>
         <button onClick={() => setWalkOpen(value => !value)}>{walkOpen ? 'Close pedestrian gate' : 'Open pedestrian gate'}</button>
         <span>{parking.units.length} labeled pairs · 2W two-wheeler · 3W three-wheeler</span>
