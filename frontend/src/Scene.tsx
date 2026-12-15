@@ -1588,13 +1588,13 @@ function download(blob: Blob, filename: string) {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
-function OrbitView({ center: [x,y,z], span, cutaway, facade }: { center: Vec; span: number; cutaway: boolean; facade?: boolean }) {
+function OrbitView({ center: [x,y,z], span, cutaway, facade, parkingOverview }: { center: Vec; span: number; cutaway: boolean; facade?: boolean; parkingOverview?: boolean }) {
   const camera = useThree(state => state.camera);
   useEffect(() => {
     camera.position.set(x+span*(facade ? .36 : cutaway ? .93 : .63),
-      facade ? 2.38 : cutaway ? y+span*.91 : Math.max(1.85,y+span*.08), z-span*(facade ? 1.36 : 1.20));
+      facade ? 2.38 : cutaway ? y+span*.91 : Math.max(1.85,y+span*(parkingOverview ? .18 : .08)), z-span*(facade ? 1.36 : 1.20));
     camera.lookAt(x,y,z);
-  }, [camera,x,y,z,span,cutaway,facade]);
+  }, [camera,x,y,z,span,cutaway,facade,parkingOverview]);
   return <OrbitControls makeDefault target={[x,y,z]} maxPolarAngle={Math.PI*0.49}/>;
 }
 function apartmentPalette(project: BuildingProject) {
@@ -1789,11 +1789,12 @@ function ParkedCar({ paint, crossover }: { paint: string; crossover: boolean }) 
     <Box at={[0,.56,-2.103]} size={[.28,.084,.026]} tone="#d8d8c7"/>
   </>;
 }
-function ApartmentArrival({ width, siteDepth, parking, dusk, focused, parkingLights, palette, vehicleOpen, pedestrianOpen, toggleVehicle, togglePedestrian }: {
-  width: number; siteDepth: number; parking: ReturnType<typeof apartmentParking>; dusk: boolean; focused: boolean; parkingLights: boolean; palette: ReturnType<typeof apartmentPalette>;
+function ApartmentArrival({ width, siteDepth, parking, dusk, focused, overview, parkingLights, palette, vehicleOpen, pedestrianOpen, toggleVehicle, togglePedestrian }: {
+  width: number; siteDepth: number; parking: ReturnType<typeof apartmentParking>; dusk: boolean; focused: boolean; overview: boolean; parkingLights: boolean; palette: ReturnType<typeof apartmentPalette>;
   vehicleOpen: boolean; pedestrianOpen: boolean; toggleVehicle: () => void; togglePedestrian: () => void;
 }) {
   const { apron, columns, units, left, right, front, back } = parking;
+  const frontWallHeight = overview ? .55 : 1.86;
   const occupiedBays = units.map((unit, index) => ({ unit, index })).filter(({ index }) =>
     index % columns === 1 || index % columns === Math.max(2, columns - 2) || index === 0);
   const depth = siteDepth + apron;
@@ -1859,7 +1860,7 @@ function ApartmentArrival({ width, siteDepth, parking, dusk, focused, parkingLig
     </mesh>
     <Box at={[width / 2, -.10, -apron - 2]} size={[width + 5, .12, 4]} tone="#353a3c" finish="stone"/>
     {[[0, vehicle.start], [vehicle.end, pedestrian.start], [pedestrian.end, width]].map(([start, end]) =>
-      <Box key={start} at={[(start + end) / 2, .93, -apron]} size={[end - start, 1.86, .23]} tone={palette.shell} finish={palette.finish}/>)}
+      <Box key={start} at={[(start + end) / 2, frontWallHeight / 2, -apron]} size={[end - start, frontWallHeight, .23]} tone={palette.shell} finish={palette.finish}/>)}
     {[0, width].map(x => <Box key={x} at={[x, .93, (siteDepth - apron) / 2]}
       size={[.22, 1.86, siteDepth + apron]} tone={palette.shell} finish={palette.finish}/>)}
     <Box at={[width / 2, .93, siteDepth]} size={[width, 1.86, .23]} tone={palette.shell} finish={palette.finish}/>
@@ -2082,7 +2083,7 @@ export default function Scene({ project: savedProject, floor: savedFloor, select
         <meshStandardMaterial color={dusk ? '#454b3b' : '#67764e'} roughness={1}/>
       </mesh>}
       {!apartment && <Box at={[width/2,-0.14,-1.85]} size={[width+8,0.13,2.8]} tone="#bbb2a1" finish="stone"/>}
-      {apartmentExterior && <ApartmentArrival width={width} siteDepth={depth} parking={parking} dusk={dusk} focused={siteView === 'parking'} parkingLights={parkingLights} palette={apartmentPalette(project)}
+      {apartmentExterior && <ApartmentArrival width={width} siteDepth={depth} parking={parking} dusk={dusk} focused={siteView === 'parking'} overview={siteView === 'building-parking'} parkingLights={parkingLights} palette={apartmentPalette(project)}
         vehicleOpen={drivewayOpen} pedestrianOpen={walkOpen} toggleVehicle={() => setDrivewayOpen(value => !value)}
         togglePedestrian={() => setWalkOpen(value => !value)}/>}
       {site && mode !== 'dollhouse' && !facadeOnly && (project.info.preferences.style === walnutDuplexStyle.name ?
@@ -2135,7 +2136,7 @@ export default function Scene({ project: savedProject, floor: savedFloor, select
         <MaterialScans>{visibleFloors}</MaterialScans>
       </Suspense></AssetBoundary>
       {(mode === 'orbit' || mode === 'dollhouse') && <OrbitView key={mode+siteView} center={orbitCenter} span={orbitSpan}
-        cutaway={mode === 'dollhouse' || !!siteCamera || !!apartmentExterior && siteView === 'parking'} facade={facadeOnly}/>}
+        cutaway={mode === 'dollhouse' || !!siteCamera || !!apartmentExterior && siteView === 'parking'} facade={facadeOnly} parkingOverview={!!apartmentExterior && siteView === 'building-parking'}/>}
       {mode === 'explore' && <Walk level={outside ? project.design.floors[0] : floor} project={project}
         room={currentRoom} movement={movement} outside={outside} site={site} drivewayOpen={drivewayOpen} walkOpen={walkOpen} bikeOpen={bikeOpen}/>}
       {mode === 'tour' && <Tour cameraPath={path} playing={playing} speed={speed} index={index} setIndex={setIndex}/>}
