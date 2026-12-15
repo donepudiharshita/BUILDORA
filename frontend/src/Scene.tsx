@@ -1592,7 +1592,7 @@ function OrbitView({ center: [x,y,z], span, cutaway, facade, parkingOverview }: 
   const camera = useThree(state => state.camera);
   useEffect(() => {
     camera.position.set(x+span*(facade ? .36 : cutaway ? .93 : .63),
-      facade ? 2.38 : cutaway ? y+span*.91 : Math.max(1.85,y+span*(parkingOverview ? .18 : .08)), z-span*(facade ? 1.36 : 1.20));
+      facade ? 2.38 : cutaway ? y+span*.91 : Math.max(1.85,y+span*(parkingOverview ? .095 : .08)), z-span*(facade ? 1.36 : 1.20));
     camera.lookAt(x,y,z);
   }, [camera,x,y,z,span,cutaway,facade,parkingOverview]);
   return <OrbitControls makeDefault target={[x,y,z]} maxPolarAngle={Math.PI*0.49}/>;
@@ -1677,14 +1677,19 @@ function apartmentParking(project: BuildingProject) {
   const right = Math.max(...rooms.map(room => room.x + room.width));
   const front = Math.min(...rooms.map(room => room.z));
   const back = Math.max(...rooms.map(room => room.z + room.depth));
-  const columns = Math.max(1, Math.floor((right - left - 2.6) / 3.05));
-  return { units, columns, left, right, front, back, apron: 7 };
+  const columns = Math.max(1, Math.floor((right - left - 2.6) / 1.25));
+  const frontColumns = Math.max(0, columns - 10);
+  return { units, columns, frontColumns, left, right, front, back, apron: 7 };
 }
 
-const parkingBay = (parking: ReturnType<typeof apartmentParking>, index: number) => ({
-  x: parking.left + 1.15 + (index % parking.columns) * 3.05,
-  z: parking.front + 1.05 + Math.floor(index / parking.columns) * 6.25,
-});
+function parkingBay(parking: ReturnType<typeof apartmentParking>, index: number) {
+  const firstRow = index < parking.frontColumns;
+  const rearIndex = index - parking.frontColumns;
+  return {
+    x: parking.left + 1.15 + (firstRow ? index + 10 : rearIndex % parking.columns) * 1.25,
+    z: parking.front + .55 + (firstRow ? 0 : 1 + Math.floor(rearIndex / parking.columns)) * 6.5,
+  };
+}
 
 function ParkingWheel({ at, radius, width }: { at: Vec; radius: number; width: number }) {
   return <group position={at}>
@@ -1734,33 +1739,6 @@ function ParkedMotorbike({ paint }: { paint: string }) {
   </>;
 }
 
-function ParkedRickshaw({ paint }: { paint: string }) {
-  return <>
-    <ParkingWheel at={[0,.28,.93]} radius={.28} width={.12}/>
-    {[-.51,.51].map(x => <ParkingWheel key={x} at={[x,.28,-.77]} radius={.28} width={.12}/>)}
-    <RoundedBox args={[1.22,.53,1.6]} radius={.11} smoothness={3} position={[0,.43,-.39]}>
-      <meshStandardMaterial color={paint} metalness={.4} roughness={.33}/>
-    </RoundedBox>
-    <RoundedBox args={[.72,.43,.78]} radius={.13} smoothness={3} position={[0,.57,.71]}>
-      <meshStandardMaterial color={paint} metalness={.4} roughness={.33}/>
-    </RoundedBox>
-    <RoundedBox args={[1.23,.13,1.79]} radius={.055} smoothness={3} position={[0,1.59,-.26]}>
-      <meshStandardMaterial color="#242b29" roughness={.84}/>
-    </RoundedBox>
-    {[-.54,.54].map(x => <group key={x}>
-      <Box at={[x,1.11,.48]} size={[.048,.96,.048]} tone="#26302c"/>
-      <Box at={[x,1.11,-1.02]} size={[.048,.96,.048]} tone="#26302c"/>
-      <Box at={[x,.72,-1.20]} size={[.13,.075,.032]} tone="#a22b21"/>
-    </group>)}
-    <Box at={[0,1.18,.52]} size={[1.07,.64,.045]} tone="#74a0a4" alpha={.66} metalness={.28}/>
-    <Box at={[0,.9,.53]} size={[1.12,.076,.076]} tone="#e3b846"/>
-    <Box at={[0,1.47,.52]} size={[1.12,.08,.076]} tone="#e3b846"/>
-    <Box at={[0,.77,-.65]} size={[.95,.13,.41]} tone="#242526"/>
-    <Box at={[0,.93,-.83]} size={[.95,.31,.09]} tone="#2b2828"/>
-    <Box at={[0,.63,1.105]} size={[.18,.12,.046]} tone="#fff1c4" metalness={.26}/>
-    <Box at={[0,.47,-1.208]} size={[.25,.07,.024]} tone="#dfbd50"/>
-  </>;
-}
 function ParkedCar({ paint, crossover }: { paint: string; crossover: boolean }) {
   const roof = crossover ? 1.54 : 1.33;
   return <>
@@ -1793,14 +1771,14 @@ function ApartmentArrival({ width, siteDepth, parking, dusk, focused, overview, 
   width: number; siteDepth: number; parking: ReturnType<typeof apartmentParking>; dusk: boolean; focused: boolean; overview: boolean; parkingLights: boolean; palette: ReturnType<typeof apartmentPalette>;
   vehicleOpen: boolean; pedestrianOpen: boolean; toggleVehicle: () => void; togglePedestrian: () => void;
 }) {
-  const { apron, columns, units, left, right, front, back } = parking;
+  const { apron, columns, frontColumns, units, left, right, front, back } = parking;
   const frontWallHeight = overview ? .55 : 1.86;
   const occupiedBays = units.map((unit, index) => ({ unit, index })).filter(({ index }) =>
-    index % columns === 1 || index % columns === Math.max(2, columns - 2) || index === 0);
+    index < Math.min(frontColumns, 6) || (index >= frontColumns && (index-frontColumns) % columns === 2));
   const depth = siteDepth + apron;
   const vehicle = { start: width / 2 - 3, end: width / 2 + 3 };
   const pedestrian = { start: width - 4, end: width - 2 };
-  const carBays = useMemo(() => [3.65,9.05], []);
+  const carBays = useMemo(() => [left + 4.04,left + 9.57],[left]);
   const pavement = useMemo(() => {
     const board = document.createElement('canvas');
     board.width = 2048;
@@ -1828,30 +1806,26 @@ function ApartmentArrival({ width, siteDepth, parking, dusk, focused, overview, 
       context.fillStyle = '#535b57';
       context.strokeStyle = '#e8dab7';
       context.lineWidth = .045;
-      context.fillRect(x - 2.45, apron - 4.95, 4.9, 2.6);
-      context.strokeRect(x - 2.45, apron - 4.95, 4.9, 2.6);
+      context.fillRect(x - 2.45, apron + front + .55, 4.9, 2.6);
+      context.strokeRect(x - 2.45, apron + front + .55, 4.9, 2.6);
       context.fillStyle = '#fff4d6';
       context.font = 'bold .31px sans-serif';
-      context.fillText('CAR ' + (index + 1), x, apron - 4.72);
+      context.fillText('CAR ' + (index + 1), x, apron + front + .82);
     }
     for (const [index, unit] of units.entries()) {
       const { x, z: siteZ } = parkingBay(parking, index);
       const z = apron + siteZ;
-      for (const [offset, bayWidth, type, tone] of [
-        [0, 1.12, '2W', '#193e43'], [1.12, 1.82, '3W', '#493b28'],
-      ] as const) {
-        context.fillStyle = tone;
-        context.strokeStyle = '#fcf1d4';
-        context.lineWidth = .045;
-        context.fillRect(x + offset, z, bayWidth, 3.05);
-        context.strokeRect(x + offset, z, bayWidth, 3.05);
-        context.fillStyle = '#fff7e8';
-        context.font = 'bold .34px sans-serif';
-        context.fillText(unit + ' ' + type, x + offset + bayWidth / 2, z + .32);
-      }
+      context.fillStyle = '#193e43';
+      context.strokeStyle = '#fcf1d4';
+      context.lineWidth = .045;
+      context.fillRect(x, z, 1.12, 2.6);
+      context.strokeRect(x, z, 1.12, 2.6);
+      context.fillStyle = '#fff7e8';
+      context.font = 'bold .34px sans-serif';
+      context.fillText(unit + ' 2W', x + .56, z + .32);
     }
     return map;
-  }, [apron, carBays, depth, parking, units, width]);
+  }, [apron, carBays, depth, front, parking, units, width]);
   useEffect(() => () => pavement.dispose(), [pavement]);
   return <>
     <mesh position={[width / 2, -.075, (siteDepth - apron) / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
@@ -1882,18 +1856,13 @@ function ApartmentArrival({ width, siteDepth, parking, dusk, focused, overview, 
         </mesh>}
         {parkingLights && <pointLight position={[0,-.12,0]} color="#ffdfac" intensity={dusk ? 26 : 12} distance={9}/>}
       </group>))}
-    {carBays.map((x, index) => <group key={x} position={[x,-.07,-3.57]} rotation={[0,Math.PI / 2,0]}>
+    {carBays.map((x, index) => <group key={x} position={[x,-.07,front+1.92]} rotation={[0,Math.PI / 2,0]}>
       <ParkedCar paint={index ? palette.trim : '#376a78'} crossover={index === 0}/>
     </group>)}
     {occupiedBays.map(({unit,index}) => {
       const {x,z} = parkingBay(parking,index);
-      return <group key={unit} position={[x,-.07,z+1.72]}>
-        <group position={[.56,0,0]} rotation={[0,Math.PI,0]}>
-          <ParkedMotorbike paint={['#8d2823','#2e555c','#a89371','#283242'][index%4]}/>
-        </group>
-        <group position={[2.03,0,0]} rotation={[0,Math.PI,0]}>
-          <ParkedRickshaw paint={index%2 ? '#d6a332' : '#387957'}/>
-        </group>
+      return <group key={unit} position={[x+.56,-.07,z+1.38]} rotation={[0,Math.PI,0]}>
+        <ParkedMotorbike paint={['#8d2823','#2e555c','#a89371','#283242'][index%4]}/>
       </group>;
     })}    {[1.15, width - 1].map(x => <group key={x}>
       <Box at={[x,.15,-1.35]} size={[1.45,.3,1.7]} tone={palette.shell} finish={palette.finish}/>
@@ -2161,7 +2130,7 @@ export default function Scene({ project: savedProject, floor: savedFloor, select
         <button aria-pressed={parkingLights} onClick={() => setParkingLights(value => !value)}>Parking lights</button>
         <button onClick={() => setDrivewayOpen(value => !value)}>{drivewayOpen ? 'Close vehicle gate' : 'Open vehicle gate'}</button>
         <button onClick={() => setWalkOpen(value => !value)}>{walkOpen ? 'Close pedestrian gate' : 'Open pedestrian gate'}</button>
-        <span>{parking.units.length} labeled 2W/3W pairs under the building · 2 car bays by the entrance</span>
+        <span>{parking.units.length} assigned motorcycle bays · 2 car bays under the building</span>
       </>}
       {site && mode === 'orbit' && <>
         {site.hasParking && <button onClick={() => setSiteView(value => value === 'parking' ? 'house' : 'parking')}>{siteView === 'parking' ? 'Show house' : 'Show parking'}</button>}
