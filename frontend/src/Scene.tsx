@@ -1623,10 +1623,26 @@ function ApartmentFacade({ level, project, highest, dusk }: {
       <Box at={[room.width / 2, .12, -.12]} size={[room.width, .23, .33]} tone={frame}/>
       {[.12, room.width - .12].map(x =>
         <Box key={x} at={[x, level.height / 2, -.18]} size={[.2, level.height, .35]} tone={trim} finish="oak"/>)}
-      {room.openings.every(opening => opening.edge !== 'north') &&
-        Array.from({ length: Math.min(13, Math.max(2, Math.floor(room.width / .42))) }, (_, i) =>
-          <Box key={i} at={[(i + .5) * room.width / Math.min(13, Math.max(2, Math.floor(room.width / .42))), 1.48, -.23]}
-            size={[.09, 2.38, .18]} tone={i % 2 ? trim : frame} finish={i % 2 ? 'oak' : undefined}/>)}
+      {room.openings.every(opening => opening.edge !== 'north') && (() => {
+        const bays = Math.max(2, Math.ceil(room.width / 2.55));
+        const bayWidth = room.width / bays;
+        return Array.from({ length: bays }, (_, i) => {
+          const x = (i + .5) * bayWidth;
+          const glazed = room.width > 8 && i % 4 !== 0;
+          return glazed ? <group key={i} position={[x,1.61,-.18]}>
+            <Box at={[0,0,0]} size={[bayWidth - .2,1.69,.12]} tone={frame} metalness={.35}/>
+            <mesh position={[0,0,-.065]}>
+              <boxGeometry args={[bayWidth - .35,1.49,.04]}/>
+              <meshStandardMaterial color={dusk && i % 3 !== 0 ? '#766449' : '#375051'}
+                roughness={.24} metalness={.44} emissive="#ca9a5d" emissiveIntensity={dusk && i % 3 !== 0 ? .42 : 0}/>
+            </mesh>
+            <Box at={[0,0,-.094]} size={[.065,1.55,.055]} tone={frame}/>
+          </group> : <group key={i} position={[x,0,-.24]}>
+            {[-.31,0,.31].map(offset => <Box key={offset} at={[offset * bayWidth,1.48,0]}
+              size={[.075,2.38,.18]} tone={trim} finish="oak"/>)}
+          </group>;
+        });
+      })()}
     </group>)}
     {highest && <Box at={[(left + right) / 2, level.height + .21, front - .12]}
       size={[right - left + .5, .36, .72]} tone={frame} metalness={.25}/>}
