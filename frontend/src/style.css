@@ -52,3 +52,10 @@ input,select{border:1px solid #cfd2c7;background:#fffefa;color:var(--ink);border
 .catalog-preview{margin:0 0 18px;border:1px solid var(--line);border-radius:8px;overflow:hidden}.catalog-preview>.actions{justify-content:space-between;padding:10px 14px}.catalog-canvas{height:250px}
 .walk-pad{position:absolute;top:12px;right:12px;display:grid;grid-template-columns:repeat(3,34px);gap:4px}.walk-pad button{height:31px;padding:0;touch-action:none;background:#fcfbf0eb;font-size:1rem}
 .house-elevation{display:block;width:100%;height:100%;object-fit:contain;background:#e2e9df}
+
+
+.studio-grid:has(.apartment-parking-overview) { grid-template-columns: minmax(0, 1fr); }
+.apartment-parking-overview .scene-viewport { height: clamp(470px, 72vh, 860px); }
+@media (max-width: 720px) {
+  .apartment-parking-overview .scene-viewport { height: clamp(360px, 64vh, 610px); }
+}
