@@ -1239,7 +1239,8 @@ function Floor({ level, project, mode, select, highest, dusk, reflectiveRoom, il
   const ceilingThickness = style && modernHouseStyles.includes(style) ? .18 : .025;
   const front = Math.min(...level.rooms.filter(room => !openAir(room)).map(room => room.z));
   return <group position={[0, level.elevation, 0]}>
-    {style && mode !== 'dollhouse' && <StyledHouseExterior style={style} level={level} highest={highest}/>}
+    {mode === 'orbit' && project.info.type === 'Apartment Building' && <ApartmentFacade level={level} project={project} highest={highest} dusk={dusk}/>}
+    {style && mode !== 'dollhouse' && project.info.type !== 'Apartment Building' && <StyledHouseExterior style={style} level={level} highest={highest}/>}
     {level.rooms.map(room => {
       const slabs = roomSlabs(room,stairHoles);
       return <group key={room.id}>
@@ -1596,6 +1597,58 @@ function OrbitView({ center: [x,y,z], span, cutaway, facade }: { center: Vec; sp
   }, [camera,x,y,z,span,cutaway,facade]);
   return <OrbitControls makeDefault target={[x,y,z]} maxPolarAngle={Math.PI*0.49}/>;
 }
+function apartmentPalette(project: BuildingProject) {
+  if (project.info.preferences.style === 'Mid-century modern') {
+    return { shell: '#a75943', frame: '#4b3832', trim: '#b97a52', soffit: '#e0b18c', planting: '#556847', finish: 'tile' as const };
+  }
+  if (project.info.preferences.style === 'Contemporary') {
+    return { shell: '#777f77', frame: '#263c37', trim: '#a58c67', soffit: '#cabba3', planting: '#426353', finish: 'stone' as const };
+  }
+  return { shell: '#e0d8c6', frame: '#4e5149', trim: '#a77b51', soffit: '#efe5d1', planting: '#596945', finish: 'plaster' as const };
+}
+
+function ApartmentFacade({ level, project, highest, dusk }: {
+  level: Level; project: BuildingProject; highest: boolean; dusk: boolean;
+}) {
+  const { shell, frame, trim, soffit, planting, finish } = apartmentPalette(project);
+  const rooms = level.rooms.filter(room => !openAir(room));
+  if (!rooms.length) return null;
+  const front = Math.min(...rooms.map(room => room.z));
+  const facing = rooms.filter(room => Math.abs(room.z - front) < .01);
+  const left = Math.min(...facing.map(room => room.x));
+  const right = Math.max(...facing.map(room => room.x + room.width));
+  return <>
+    {facing.map(room => <group key={room.id} position={[room.x,0,front]}>
+      <Box at={[room.width / 2, level.height - .04, -.12]} size={[room.width, .25, .37]} tone={shell} finish={finish}/>
+      <Box at={[room.width / 2, .12, -.12]} size={[room.width, .23, .33]} tone={frame}/>
+      {[.12, room.width - .12].map(x =>
+        <Box key={x} at={[x, level.height / 2, -.18]} size={[.2, level.height, .35]} tone={trim} finish="oak"/>)}
+      {room.openings.every(opening => opening.edge !== 'north') &&
+        Array.from({ length: Math.min(13, Math.max(2, Math.floor(room.width / .42))) }, (_, i) =>
+          <Box key={i} at={[(i + .5) * room.width / Math.min(13, Math.max(2, Math.floor(room.width / .42))), 1.48, -.23]}
+            size={[.09, 2.38, .18]} tone={i % 2 ? trim : frame} finish={i % 2 ? 'oak' : undefined}/>)}
+    </group>)}
+    {highest && <Box at={[(left + right) / 2, level.height + .21, front - .12]}
+      size={[right - left + .5, .36, .72]} tone={frame} metalness={.25}/>}
+    {level.rooms.filter(room => room.type === 'Balcony').map(room => <group key={room.id}>
+      <Box at={[room.x + room.width / 2, .01, room.z + room.depth / 2]} size={[room.width + .14, .18, room.depth + .14]}
+        tone={soffit} finish="stone"/>
+      {[.22, room.width - .62].map(x => <group key={x} position={[room.x + x, .08, room.z + room.depth / 2]}>
+        <Box at={[0,.19,0]} size={[.46,.38,.37]} tone={frame}/>
+        <Box at={[0,.43,0]} size={[.41,.22,.32]} tone={planting}/>
+      </group>)}
+    </group>)}
+    {level.elevation === 0 && <group position={[(left + right) / 2,0,front - .95]}>
+      <Box at={[0,2.63,0]} size={[4.8,.22,2]} tone={frame} metalness={.18}/>
+      <Box at={[0,2.49,0]} size={[4.62,.07,1.85]} tone={soffit} finish="oak"/>
+      {[-2.05,2.05].map(x => <Box key={x} at={[x,1.24,-.73]} size={[.17,2.48,.17]} tone={trim} finish="oak"/>)}
+      {[-1.4,0,1.4].map(x => <mesh key={x} position={[x,2.447,-.36]}>
+        <boxGeometry args={[.09,.02,.09]}/>
+        <meshStandardMaterial color="#fff0cf" emissive="#ffc488" emissiveIntensity={dusk ? 3 : .35}/>
+      </mesh>)}
+    </group>}
+  </>;
+}
 function apartmentParking(project: BuildingProject) {
   const units = [...new Set(project.design.floors.flatMap(level => level.rooms.flatMap(room => {
     const match = /^Unit (\d+[A-Z]+) · /.exec(room.name);
@@ -1606,8 +1659,8 @@ function apartmentParking(project: BuildingProject) {
   return { units, columns, depth: rows * 7 + 5 };
 }
 
-function ApartmentArrival({ width, siteDepth, parking, dusk, vehicleOpen, pedestrianOpen, toggleVehicle, togglePedestrian }: {
-  width: number; siteDepth: number; parking: ReturnType<typeof apartmentParking>; dusk: boolean;
+function ApartmentArrival({ width, siteDepth, parking, dusk, focused, palette, vehicleOpen, pedestrianOpen, toggleVehicle, togglePedestrian }: {
+  width: number; siteDepth: number; parking: ReturnType<typeof apartmentParking>; dusk: boolean; focused: boolean; palette: ReturnType<typeof apartmentPalette>;
   vehicleOpen: boolean; pedestrianOpen: boolean; toggleVehicle: () => void; togglePedestrian: () => void;
 }) {
   const { depth, columns, units } = parking;
@@ -1625,8 +1678,11 @@ function ApartmentArrival({ width, siteDepth, parking, dusk, vehicleOpen, pedest
     context.scale(board.width / width, board.height / depth);
     context.fillStyle = '#414848';
     context.fillRect(0, 0, width, depth);
-    context.fillStyle = '#685d47';
+    context.fillStyle = '#b9a78c';
     context.fillRect(width - 1.7, 0, 1.7, depth);
+    context.font = 'bold .27px sans-serif';
+    context.fillStyle = '#1c2622';
+    context.fillText('ENTRY WALK', width - 1.62, depth - 2);
     context.textAlign = 'center';
     context.textBaseline = 'middle';
     for (const [index, unit] of units.entries()) {
@@ -1655,13 +1711,23 @@ function ApartmentArrival({ width, siteDepth, parking, dusk, vehicleOpen, pedest
     </mesh>
     <Box at={[width / 2, -.10, -depth - 2]} size={[width + 5, .12, 4]} tone="#353a3c" finish="stone"/>
     {[[0, vehicle.start], [vehicle.end, pedestrian.start], [pedestrian.end, width]].map(([start, end]) =>
-      <Box key={start} at={[(start + end) / 2, .93, -depth]} size={[end - start, 1.86, .23]} tone="#ada395" finish="tile"/>)}
+      <Box key={start} at={[(start + end) / 2, .93, -depth]} size={[end - start, 1.86, .23]} tone={palette.shell} finish={palette.finish}/>)}
     {[0, width].map(x => <Box key={x} at={[x, .93, (siteDepth - depth) / 2]}
-      size={[.22, 1.86, siteDepth + depth]} tone="#ada395" finish="tile"/>)}
-    <Box at={[width / 2, .93, siteDepth]} size={[width, 1.86, .23]} tone="#ada395" finish="tile"/>
+      size={[.22, 1.86, siteDepth + depth]} tone={palette.shell} finish={palette.finish}/>)}
+    <Box at={[width / 2, .93, siteDepth]} size={[width, 1.86, .23]} tone={palette.shell} finish={palette.finish}/>
+    {[1.15, width - 1].map(x => <group key={x}>
+      <Box at={[x,.15,-1.35]} size={[1.45,.3,1.7]} tone={palette.shell} finish={palette.finish}/>
+      {[-.45,.14,.53].map(z => <group key={z} position={[x,.3,-1.35 + z]}>
+        <FurnishingDetails shape="plant" size={[.50,.65,.45]} tone={palette.planting}/>
+      </group>)}
+    </group>)}
+    {!focused && <group position={[width - .95,0,-depth + 3.2]}>
+      <Box at={[0,2.5,0]} size={[1.65,.14,4.2]} tone={palette.frame}/>
+      {[-1.8,1.8].map(z => <Box key={z} at={[.61,1.22,z]} size={[.12,2.44,.12]} tone={palette.trim}/>)}
+    </group>}
     {[{ ...vehicle, open: vehicleOpen, toggle: toggleVehicle }, { ...pedestrian, open: pedestrianOpen, toggle: togglePedestrian }].map(gate =>
       <group key={gate.start} position={[0, 0, -depth]}>
-        <GatePosts start={gate.start} end={gate.end} dusk={dusk}/>
+        {[gate.start - .14,gate.end + .14].map(x => <Box key={x} at={[x,1.065,.13]} size={[.31,2.13,.39]} tone={palette.shell} finish={palette.finish}/>)}
         {[gate.start - .14, gate.end + .14].map(x => <group key={x} position={[x, 2.11, .13]}>
           <Box at={[0, 0, 0]} size={[.24, .09, .24]} tone="#303633"/>
           <mesh position={[0, .16, 0]}>
@@ -1672,7 +1738,9 @@ function ApartmentArrival({ width, siteDepth, parking, dusk, vehicleOpen, pedest
           {dusk && <pointLight position={[0, .15, -.15]} color="#ffd29b" intensity={16} distance={5}/>}
         </group>)}
         <group onClick={gate.toggle} position={[gate.start, 0, 0]} rotation={[0, gate.open ? -Math.PI / 2 : 0, 0]}>
-          <GatePanel width={gate.end - gate.start}/>
+          {Array.from({length: Math.ceil((gate.end-gate.start)/.22)}, (_, i) => <Box key={i}
+            at={[.10+i*.22,.94,0]} size={[.105,1.78,.095]} tone={i%3 ? palette.frame : palette.trim} metalness={.36}/>)}
+          {[.16,1.69].map(y => <Box key={y} at={[(gate.end-gate.start)/2,y,0]} size={[gate.end-gate.start,.06,.10]} tone={palette.frame}/>)}
         </group>
       </group>)}
   </>;
@@ -1822,7 +1890,7 @@ export default function Scene({ project, floor, selected, select, toggleDoors, t
         <meshStandardMaterial color={dusk ? '#454b3b' : '#67764e'} roughness={1}/>
       </mesh>}
       {!apartment && <Box at={[width/2,-0.14,-1.85]} size={[width+8,0.13,2.8]} tone="#bbb2a1" finish="stone"/>}
-      {apartmentExterior && <ApartmentArrival width={width} siteDepth={depth} parking={parking} dusk={dusk}
+      {apartmentExterior && <ApartmentArrival width={width} siteDepth={depth} parking={parking} dusk={dusk} focused={siteView === 'parking'} palette={apartmentPalette(project)}
         vehicleOpen={drivewayOpen} pedestrianOpen={walkOpen} toggleVehicle={() => setDrivewayOpen(value => !value)}
         togglePedestrian={() => setWalkOpen(value => !value)}/>}
       {site && mode !== 'dollhouse' && !facadeOnly && (project.info.preferences.style === walnutDuplexStyle.name ?
